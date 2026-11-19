@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
+export AVBMODE=avb2
 SOC=sm1
 BOARD=sm1_bananapim5_v1
 UBOOT_BIN="${SCRIPT_DIR}/uboot-bins/u-boot.bin"

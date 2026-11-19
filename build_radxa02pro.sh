@@ -6,6 +6,7 @@ cd "$SCRIPT_DIR"
 
 export SOURCE_DATE_EPOCH=$(git -C "../u-boot" log -1 --pretty=%ct HEAD)
 
+export AVBMODE=avb2
 BOARD=g12b_radxa02pro_v1
 FIP_DIR=fip-radxa-zero2
 UBOOT_BIN="${SCRIPT_DIR}/uboot-bins/u-boot.bin"

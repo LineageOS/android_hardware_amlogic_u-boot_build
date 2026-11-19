@@ -6,6 +6,7 @@ cd "$SCRIPT_DIR"
 
 export SOURCE_DATE_EPOCH=$(git -C "../u-boot" log -1 --pretty=%ct HEAD)
 
+export AVBMODE=avb2
 BOARD=sm1_odroidc4_v1
 FIP_DIR=fip-collect-g12a-odroidc4-odroidg12-v2015.01-20210623-153349
 UBOOT_BIN="${SCRIPT_DIR}/uboot-bins/u-boot.bin"

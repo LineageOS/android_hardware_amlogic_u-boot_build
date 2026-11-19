@@ -6,6 +6,7 @@ cd "$SCRIPT_DIR"
 
 export SOURCE_DATE_EPOCH=$(git -C "../u-boot" log -1 --pretty=%ct HEAD)
 
+export AVBMODE=avb2
 BOARD=kvim3l
 FIP_DIR=fip-kvim3l
 UBOOT_BIN="${SCRIPT_DIR}/uboot-bins/u-boot.bin"
