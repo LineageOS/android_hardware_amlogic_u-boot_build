@@ -166,9 +166,15 @@ SOURCE_DATE_EPOCH=$(git -C "$UBOOT_SRC" log -1 --pretty=%ct HEAD)
 export SOURCE_DATE_EPOCH
 export TZ=UTC   # aml_encrypt's localtime() must interpret the frozen epoch as UTC
 
+# mk_script passes AVBMODE/SYSTEMMODE to make on the command line (defaulting
+# to "null"), which overrides anything exported in the environment, so the
+# caller's AVBMODE must be translated into mk's --avb2 flag.
+MK_ARGS=()
+[[ "${AVBMODE:-}" == "avb2" ]] && MK_ARGS+=(--avb2)
+
 (
     cd "$TMP_GIT"
-    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-none-elf- ./mk "${REFBOARD}" > /dev/null
+    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-none-elf- ./mk "${REFBOARD}" "${MK_ARGS[@]}" > /dev/null
 )
 
 mkdir "$TMP"
