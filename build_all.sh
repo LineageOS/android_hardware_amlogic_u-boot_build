@@ -5,5 +5,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 for script in build_m5 build_odroidc4 build_radxa0 build_radxa02 build_radxa02pro; do
     cd "$SCRIPT_DIR"
+    export AVBMODE=avb2
     "${SCRIPT_DIR}/${script}.sh"
 done
