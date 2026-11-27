@@ -31,11 +31,12 @@ if [[ "$SOCFAMILY" == "sm1" ]]; then
     SOCFAMILY="g12a"
 fi
 
-bl2="bootloader/uboot-repo/bl2"
-bl30="bootloader/uboot-repo/bl30"
-bl31="bootloader/uboot-repo/bl31_1.3"
-fip="bootloader/uboot-repo/fip"
-dir="bootloader/uboot-repo"
+bl2="bl2/bin/$SOCFAMILY"
+bl30="bl30/bin/$SOCFAMILY"
+bl31="bl31/bl31_1.3/bin/$SOCFAMILY"
+fip="fip"
+ddr="$fip/$SOCFAMILY"
+dir="bl33/v2015"
 VARIANT=${FRAGMENT:+$(basename "${FRAGMENT}" .cfg)}
 TMP="uboot-bins-${REFBOARD}-${VARIANT:-base}-$(date +%Y%m%d-%H%M%S)"
 
@@ -55,11 +56,11 @@ cc -O2 -o "${FAKE_TIME}" "${SCRIPT_DIR}/fake_time.c"
 if command -v aarch64-none-elf-gcc &>/dev/null && command -v arm-none-eabi-gcc &>/dev/null; then
     echo "Using system toolchain"
 else
-    TOOLCHAIN_AARCH64=$TMP_GIT/gcc-linaro-aarch64-none-elf
+    TOOLCHAIN_AARCH64=$TMP_GIT/gcc-linaro_aarch64-elf
     TOOLCHAIN_ARM=$TMP_GIT/gcc-linaro-arm-none-eabi
 
     mkdir "$TOOLCHAIN_AARCH64"
-    wget -qO- https://mirror.twds.com.tw/armbian-dl/_toolchain/gcc-linaro-aarch64-none-elf-4.8-2013.11_linux.tar.xz \
+    wget -qO- https://developer.arm.com/-/cdn-downloads/permalink/legacy-linaro-gnu-toolchains/7.3-2018.05/gcc-linaro-7.3.1-2018.05-i686_aarch64-elf.tar.xz \
         | tar -xJ --strip-components=1 -C "$TOOLCHAIN_AARCH64"
 
     mkdir "$TOOLCHAIN_ARM"
@@ -69,44 +70,22 @@ else
     TOOLCHAIN_PATH="$TOOLCHAIN_AARCH64/bin:$TOOLCHAIN_ARM/bin:"
 fi
 
-# FIP blobs
-get_src() {
-    local branch="master"
-    git clone -n --depth=1 --filter=tree:0 https://github.com/BPI-SINOVOIP/BPI-S905X3-Android9.git -b "$branch" "$TMP_GIT/FIP"
+# FIP src and blX
+get_fip_blx () {
+    local GITBRANCH="aml-fip"
+    git clone -n --depth=1 --filter=tree:0 --single-branch https://github.com/Stricted/deadpool_u-boot.git -b $GITBRANCH $TMP_GIT/FIP
     (
         cd "$TMP_GIT/FIP"
-        if [[ "$SOCFAMILY" == "g12b" ]]; then
-            git sparse-checkout set --no-cone /$bl2 /$bl30 /$bl31 /$fip
-        else
-            git sparse-checkout set --no-cone /$bl2 /$bl31 /$fip
-        fi
+        git sparse-checkout set --no-cone "/$bl2" "/$bl30" "/$bl31" "/$fip"
         git checkout
     )
 }
 
-get_src || exit
-
-# Use pinned BPI-S905X3 commit for bl30 — newer blob causes "Undefined instructions" crash
-if ! [[ "$SOCFAMILY" == "g12b" ]]; then
-    get_bl30() {
-        local branch="master"
-        local commit="a538717a004e5a99927a755db5f5643c31caf6ce"
-        git clone -n --depth=1 --filter=tree:0 https://github.com/BPI-SINOVOIP/BPI-S905X3-Android9.git -b "$branch" "$TMP_GIT/BL30"
-        (
-            cd "$TMP_GIT/BL30"
-            git sparse-checkout set --no-cone /$bl30
-            git config --global advice.detachedHead false && git checkout "$commit"
-        )
-    }
-    get_bl30 || exit
-fi
+get_fip_blx || exit
 
 # U-Boot (bl33) — symlink into TMP_GIT so mk_script finds it at the expected path
-ln -s "$UBOOT_SRC" "$TMP_GIT/bl33"
-
-# Strip hardcoded toolchain paths — mk_script drives make internally so we
-# can't override CROSS_COMPILE on the command line the way build.sh can
-sed -i "s,/opt/gcc-.*/bin/,," "$TMP_GIT/bl33/Makefile"
+mkdir -p "$TMP_GIT/bl33"
+ln -s "$UBOOT_SRC" "$TMP_GIT/$dir"
 
 cat > "$TMP_GIT/mk" << 'EOF'
 #!/bin/bash
@@ -114,7 +93,12 @@ source fip/mk_script.sh
 EOF
 chmod a+rwx,o-w "$TMP_GIT/mk"
 
-cp -r "$TMP_GIT/FIP/$dir"/* "$TMP_GIT/" && sync
+(
+    cd "$TMP_GIT/FIP"
+    for i in "bl2" "bl30" "bl31" "fip"; do
+        cp -r "$i" "$TMP_GIT" && sync
+    done
+)
 
 # Replace each aml_encrypt binary with a fake_time wrapper so that the
 # timestamp embedded by mk_script uses SOURCE_DATE_EPOCH rather than the
@@ -132,14 +116,9 @@ for _socdir in "$TMP_GIT/fip/g12a" "$TMP_GIT/fip/g12b"; do
     done
 done
 
-if ! [[ "$SOCFAMILY" == "g12b" ]]; then
-    cp -r "$TMP_GIT/BL30/$dir"/* "$TMP_GIT/" && sync
-    sed -i "s/40960/47104/" "$TMP_GIT/fip/$SOCFAMILY/build.sh"
-fi
-
 # custom power-up key
 if [[ -n "$PWRKEYCODE" ]]; then
-    board_cfg="$TMP_GIT/bl33/board/amlogic/configs/${REFBOARD}.h"
+    board_cfg="$TMP_GIT/$dir/board/amlogic/configs/${REFBOARD}.h"
     head_tmp="$(mktemp "$TMP_GIT/tmp.XXXX")"
     awk -v pwr_key="$PWRKEYCODE" \
         '{if ($2=="CONFIG_IR_REMOTE_POWER_UP_KEY_VAL6") $3=pwr_key; print $0}' \
@@ -147,14 +126,11 @@ if [[ -n "$PWRKEYCODE" ]]; then
     cp "$head_tmp" "$board_cfg"
 fi
 
-sed -i "190d" "$TMP_GIT/fip/lib.sh"
-sed -i "s/ \x24\x7BBL33_DEFCFG2\x7D\x2F\*//" "$TMP_GIT/fip/build_bl33.sh"
-
 # Pre-configure u-boot so mk uses our .config rather than running defconfig itself
 (
-    cd "$TMP_GIT/bl33"
+    cd "$TMP_GIT/$dir"
     rm -rf build/
-    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-none-elf- make "${REFBOARD}_defconfig"
+    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-elf- make "${REFBOARD}_defconfig"
     if [[ -n "${FRAGMENT}" ]]; then
         ./scripts/kconfig/merge_config.sh -O build build/.config "${FRAGMENT}"
     fi
@@ -166,9 +142,17 @@ SOURCE_DATE_EPOCH=$(git -C "$UBOOT_SRC" log -1 --pretty=%ct HEAD)
 export SOURCE_DATE_EPOCH
 export TZ=UTC   # aml_encrypt's localtime() must interpret the frozen epoch as UTC
 
+# mk_script passes AVBMODE/SYSTEMMODE to make on the command line (defaulting
+# to "null"), which overrides anything exported in the environment, so the
+# caller's AVBMODE must be translated into mk's --avb2 flag.
+MK_ARGS=()
+if [[ "${AVBMODE:-}" == "avb2" && "${BUILD_VERSION:-}" == "2015" ]]; then
+    MK_ARGS+=(--avb2 --build-version 2015)
+fi
+
 (
     cd "$TMP_GIT"
-    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-none-elf- ./mk "${REFBOARD}" > /dev/null
+    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-elf- ./mk "${REFBOARD}" "${MK_ARGS[@]}" > /dev/null
 )
 
 mkdir "$TMP"
@@ -181,11 +165,20 @@ date > "$TMP/info.txt"
 echo "COMMIT: $(git -C "$UBOOT_SRC" rev-parse HEAD)" >> "$TMP/info.txt"
 
 if [[ "$SOCFAMILY" == "g12b" ]]; then
-    dd if="$TMP_GIT/bl30/bin/$SOCFAMILY/bl30.bin" of="$TMP_GIT/bl30_info.bin" bs=$((0x1)) count=$((0x44)) skip=$((0x7420))
+    dd if=$TMP_GIT/bl2/bin/$SOCFAMILY/bl2.bin of=$TMP_GIT/bl2_info.bin bs=$((0x1)) count=$((0x53)) skip=$((0xba90))
+    echo "bl2: $(< "$TMP_GIT/bl2_info.bin")" >> $TMP/info.txt
+    dd if=$TMP_GIT/bl30/bin/$SOCFAMILY/bl30.bin of=$TMP_GIT/bl30_info.bin bs=$((0x1)) count=$((0x40)) skip=$((0x76d7))
+    echo "bl30: $(< "$TMP_GIT/bl30_info.bin")" >> $TMP/info.txt
+    dd if=$TMP_GIT/bl31/bl31_1.3/bin/$SOCFAMILY/bl31.img of=$TMP_GIT/bl31_info.bin bs=$((0x1)) count=$((0x58)) skip=$((0x1e038))
+    echo "bl31: $(< "$TMP_GIT/bl31_info.bin")" >> $TMP/info.txt
 else
-    dd if="$TMP_GIT/bl30/bin/$SOCFAMILY/bl30.bin" of="$TMP_GIT/bl30_info.bin" bs=$((0x1)) count=$((0x44)) skip=$((0x77b4))
+    dd if=$TMP_GIT/bl2/bin/$SOCFAMILY/bl2.bin of=$TMP_GIT/bl2_info.bin bs=$((0x1)) count=$((0x53)) skip=$((0xbdb8))
+    echo "bl2: $(< "$TMP_GIT/bl2_info.bin")" >> $TMP/info.txt
+    dd if=$TMP_GIT/bl30/bin/$SOCFAMILY/bl30.bin of=$TMP_GIT/bl30_info.bin bs=$((0x1)) count=$((0x46)) skip=$((0x7d12))
+    echo "bl30: $(< "$TMP_GIT/bl30_info.bin")" >> $TMP/info.txt
+    dd if=$TMP_GIT/bl31/bl31_1.3/bin/$SOCFAMILY/bl31.img of=$TMP_GIT/bl31_info.bin bs=$((0x1)) count=$((0x58)) skip=$((0x1f078))
+    echo "bl31: $(< "$TMP_GIT/bl31_info.bin")" >> $TMP/info.txt
 fi
-echo "bl30: $(< "$TMP_GIT/bl30_info.bin")" >> "$TMP/info.txt"
 
 for component in "$TMP_GIT"/*; do
     if [[ -d "$component/.git" ]]; then
@@ -194,10 +187,10 @@ for component in "$TMP_GIT"/*; do
 done
 
 if [[ "$REFBOARD" == "sm1_bananapim5_v1" ]]; then
-    dd if="$TMP_GIT/fip/$SOCFAMILY/aml_ddr.fw" of="$TMP_GIT/fw_version.bin" bs=$((0x1)) count=$((0x13)) skip=$((0xb225))
-    dd if="$TMP_GIT/fip/$SOCFAMILY/aml_ddr.fw" of="$TMP_GIT/fw_built.bin"   bs=$((0x1)) count=$((0x46)) skip=$((0xad78))
-    sed -i "s/ :/:/" "$TMP_GIT/fw_built.bin" | echo "DDR-FIRMWARE: $(< "$TMP_GIT/fw_version.bin")" >> "$TMP/info.txt"
-    echo "$(< "$TMP_GIT/fw_built.bin")" >> "$TMP/info.txt"
+    dd if=$TMP_GIT/$ddr/aml_ddr.fw of=$TMP_GIT/fw_version.bin bs=$((0x1)) count=$((0x13)) skip=$((0xb28d))
+    dd if=$TMP_GIT/$ddr/aml_ddr.fw of=$TMP_GIT/fw_built.bin bs=$((0x1)) count=$((0x49)) skip=$((0xadd8))
+    sed -i "s/ :/:/" $TMP_GIT/fw_built.bin | echo "DDR-FIRMWARE: $(< "$TMP_GIT/fw_version.bin")" >> $TMP/info.txt
+    echo "$(< "$TMP_GIT/fw_built.bin")" >> $TMP/info.txt
     SOCFAMILY="sm1"
 fi
 
