@@ -49,7 +49,7 @@ sed -i "s,/opt/gcc-.*/bin/,," $TMP_GIT/u-boot/Makefile
 (
     cd $TMP_GIT/u-boot
     make ${REFBOARD}_defconfig
-    PATH=$TMP_GIT/gcc-linaro-aarch64-none-elf/bin:$TMP_GIT/gcc-linaro-arm-none-eabi/bin:$PATH CROSS_COMPILE=aarch64-none-elf- make -j8 > /dev/null
+    PATH=$TMP_GIT/gcc-linaro-aarch64-none-elf/bin:$TMP_GIT/gcc-linaro-arm-none-eabi/bin:$PATH CROSS_COMPILE=aarch64-none-elf- make -j8 FASTBOOTMODE=1 > /dev/null
 #    cd fip/tools/ddr_parse && make clean && make
 )
 cp $TMP_GIT/u-boot/build/board/hardkernel/*/firmware/acs.bin $TMP/

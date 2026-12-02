@@ -169,7 +169,8 @@ export TZ=UTC   # aml_encrypt's localtime() must interpret the frozen epoch as U
 # mk_script passes AVBMODE/SYSTEMMODE to make on the command line (defaulting
 # to "null"), which overrides anything exported in the environment, so the
 # caller's AVBMODE must be translated into mk's --avb2 flag.
-MK_ARGS=()
+# Build fastboot flash/erase/download into bl33 (CONFIG_FASTBOOT_WRITING_CMD).
+MK_ARGS=(--fastboot-write)
 [[ "${AVBMODE:-}" == "avb2" ]] && MK_ARGS+=(--avb2)
 
 (

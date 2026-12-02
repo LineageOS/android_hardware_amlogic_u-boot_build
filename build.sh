@@ -52,5 +52,5 @@ export SOURCE_DATE_EPOCH
     if [[ -n "${FRAGMENT}" ]]; then
         ./scripts/kconfig/merge_config.sh -O build build/.config "${FRAGMENT}"
     fi
-    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-none-elf- make -j$(nproc) > /dev/null
+    PATH="${TOOLCHAIN_PATH}${PATH}" CROSS_COMPILE=aarch64-none-elf- make -j$(nproc) FASTBOOTMODE=1 > /dev/null
 )
